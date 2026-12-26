@@ -1,5 +1,8 @@
 # ont-simulator
 
+![C++](https://img.shields.io/badge/C%2B%2B-23-blue) ![CMake](https://img.shields.io/badge/CMake-Ninja-green) ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial-red)
+
+
 Single ONT simulator in C++23 based on libtrModern.
 
 - Serial 000001-ONT-000000000001 by default.
