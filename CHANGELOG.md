@@ -8,6 +8,7 @@
 - Deterministic pseudo values, JSON serialization, validated serial input, nondecreasing FEC telemetry.
 - Native Rust unit/CLI integration tests and genuine hosted CI; static musl release script and ELF dependency checks.
 - Added detailed architecture, rationale, how-to-build, validation and roadmap.
+- Fix host CI Clippy compatibility by using the standard integer divisibility method; warnings remain errors.
 
 ## 0.1.0 — 2026-12-26
 - Initial single ONT simulator with libtrModern, full model values and live telemetry.

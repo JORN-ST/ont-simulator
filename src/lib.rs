@@ -50,7 +50,7 @@ fn pseudo_value(path: &str, serial: &str, seed: u64) -> String {
         return "ONT-SIM".into();
     }
     if path.ends_with("Enable") {
-        return (n % 2 == 0).to_string();
+        return n.is_multiple_of(2).to_string();
     }
     if path.ends_with("IPAddress") {
         return format!("192.0.2.{}", 1 + n % 250);
