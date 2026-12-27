@@ -1,9 +1,65 @@
-name: CI
-on: [push, pull_request]
+name: Rust and static Linux validation
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  native:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
-      - run: echo "C++23 simulator build requires libtrModern checkout"
+      - run: rustup component add rustfmt clippy
+      - run: bash scripts/fetch-libtrmodern.sh
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked -- --nocapture
+  static-x86_64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools cmake binutils
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: bash scripts/fetch-libtrmodern.sh
+      - run: bash scripts/build-static.sh
+      - name: Static executable smoke and loopback ACS tests
+        run: |
+          target/x86_64-unknown-linux-musl/release/ont-simulator --help
+          ONT_SIM_TEST_BINARY=$PWD/target/x86_64-unknown-linux-musl/release/ont-simulator cargo test --locked --test acs_mock -- --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ont-simulator-x86_64-linux-static
+          path: target/x86_64-unknown-linux-musl/release/ont-simulator
+
+  static-arm64-qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qemu-user zstd curl cmake binutils
+      - run: rustup target add aarch64-unknown-linux-musl
+      - run: bash scripts/fetch-libtrmodern.sh
+      - name: Fetch and verify ARM64 musl toolchain
+        run: |
+          mkdir -p .deps/toolchain
+          cd .deps/toolchain
+          curl --fail --location --retry 3 https://downloads.openwrt.org/releases/25.12.7/targets/armsr/armv8/openwrt-toolchain-25.12.7-armsr-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst -o arm64-toolchain.tar.zst
+          echo a282e9371a3a60a7cdc57d0302aaa237d207aa605b4f3e80599b21d520af294e arm64-toolchain.tar.zst | sha256sum -c -
+          tar --zstd -xf arm64-toolchain.tar.zst
+          cc=$(find "$PWD" -name aarch64-openwrt-linux-musl-gcc -print -quit)
+          test -x "$cc"
+          echo "LIBTRMODERN_CC=$cc" >> "$GITHUB_ENV"
+          echo "STAGING_DIR=$(dirname "$(dirname "$cc")")" >> "$GITHUB_ENV"
+      - name: Cross-build static AArch64 executable
+        env:
+          TARGET: aarch64-unknown-linux-musl
+        run: bash scripts/build-static.sh
+      - name: QEMU smoke and loopback ACS integration
+        run: |
+          qemu-aarch64 -cpu cortex-a55 target/aarch64-unknown-linux-musl/release/ont-simulator --help
+          env -u LIBTRMODERN_CC -u STAGING_DIR ONT_SIM_TEST_RUNNER=qemu-aarch64 ONT_SIM_TEST_BINARY=$PWD/target/aarch64-unknown-linux-musl/release/ont-simulator cargo test --locked --test acs_mock -- --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ont-simulator-aarch64-linux-static
+          path: target/aarch64-unknown-linux-musl/release/ont-simulator
