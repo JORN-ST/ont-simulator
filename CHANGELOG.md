@@ -12,3 +12,8 @@
 
 ## 0.1.0 — 2026-12-26
 - Initial single ONT simulator with libtrModern, full model values and live telemetry.
+
+## Unreleased
+- Fault injection modes: `--fault truncated|no-serial|garbage|fault9005`.
+- Queued ACS RPC handling: answers Get/SetParameterValues and acknowledges Reboot/Download with TransferComplete.
+- Optional HTTPS client via rustls: `--tls` (add `--insecure` for self-signed test certificates).

@@ -19,7 +19,7 @@ cargo test --locked
 cargo run --locked -- -host 127.0.0.1 -port 8080 -interval 5
 ```
 
-The simulator sends a synthetic full model to `/api/model-values`, validates an InformResponse from `/cwmp` using libtrModern, and posts telemetry to `/api/telemetry`. Default serial: `000001-ONT-000000000001`. Use `--iterations 1` for one complete cycle. It uses plain HTTP, intended for an isolated test environment; it does not connect to a real PON or claim full CWMP compliance.
+The simulator sends a synthetic full model to `/api/model-values`, validates an InformResponse from `/cwmp` using libtrModern, and posts telemetry to `/api/telemetry`. Default serial: `000001-ONT-000000000001`. Use `--iterations 1` for one complete cycle. Plain HTTP is the default for an isolated test environment; `--tls` enables HTTPS (rustls), `--insecure` accepts self-signed test certificates. Fault injection: `--fault truncated|no-serial|garbage|fault9005`. Queued ACS RPCs (Get/SetParameterValues, Reboot, Download) are answered automatically; it does not connect to a real PON or claim full CWMP compliance.
 
 For a fully static x86-64 Linux release (musl tools installed):
 ```bash

@@ -18,3 +18,7 @@
 - [ ] Record static binary size and runtime memory across architectures.
 - [ ] Integration CI with modern-acs using an isolated service; synthetic test data only.
 - [ ] Investigate optional offline GPON logical state integration without proprietary SDK redistribution.
+
+## Done
+- [x] Fault injection modes
+- [x] Queued RPC responses, HTTPS client

@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/andrzej/ont-simulator/cpp/build/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -102,6 +102,44 @@ pub fn inform_payload(serial: &str) -> Result<String> {
     ))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum FaultMode {
+    #[default]
+    None,
+    Truncated,
+    NoSerial,
+    Garbage,
+    Fault9005,
+}
+
+impl FaultMode {
+    pub fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "none" => Self::None,
+            "truncated" => Self::Truncated,
+            "no-serial" => Self::NoSerial,
+            "garbage" => Self::Garbage,
+            "fault9005" => Self::Fault9005,
+            _ => return Err(format!("unknown fault mode: {s}").into()),
+        })
+    }
+    pub fn apply(&self, inform: String) -> String {
+        match self {
+            Self::None => inform,
+            Self::Truncated => inform[..inform.len() / 2].to_string(),
+            Self::NoSerial => inform.replace(
+                &format!("<cwmp:ID>{}</cwmp:ID>", inform.split("<cwmp:ID>").nth(1).and_then(|t| t.split('<').next()).unwrap_or("")),
+                "<cwmp:ID></cwmp:ID>",
+            ),
+            Self::Garbage => "not xml at all".to_string(),
+            Self::Fault9005 => inform.replace(
+                "<cwmp:Inform>",
+                "<cwmp:Fault><FaultCode>9005</FaultCode><FaultString>Invalid parameter name</FaultString></cwmp:Fault><cwmp:Inform>",
+            ),
+        }
+    }
+}
+
 pub struct Simulator {
     client: Client,
     base: Url,
@@ -109,6 +147,7 @@ pub struct Simulator {
     seed: u64,
     cycles: u64,
     fec_errors: u64,
+    pub fault: FaultMode,
 }
 
 impl Simulator {
@@ -133,7 +172,19 @@ impl Simulator {
             seed,
             cycles: 0,
             fec_errors: 0,
+            fault: FaultMode::None,
         })
+    }
+    pub fn with_tls(mut self, insecure: bool) -> Result<Self> {
+        let mut base = self.base.clone();
+        base.set_scheme("https").map_err(|_| "tls scheme")?;
+        self.base = base;
+        self.client = Client::builder()
+            .danger_accept_invalid_certs(insecure)
+            .redirect(Policy::none())
+            .no_proxy()
+            .build()?;
+        Ok(self)
     }
     fn post(&self, path: &str, body: String, kind: &str) -> Result<Vec<u8>> {
         let response = self
@@ -152,6 +203,46 @@ impl Simulator {
         }
         Ok(bytes)
     }
+    /// Answer a queued ACS RPC (Get/Set/Reboot/Download) or validate
+    /// a plain InformResponse.
+    fn handle_acs_reply(&self, reply: &[u8]) -> Result<()> {
+        let text = String::from_utf8_lossy(reply);
+        let respond = |body: String| -> Result<()> {
+            self.post("/cwmp", body, "text/xml; charset=utf-8")?;
+            Ok(())
+        };
+        let envelope = |inner: &str| {
+            format!(
+                "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:cwmp=\"urn:dslforum-org:cwmp-1-2\"><soap:Header><cwmp:ID>{}</cwmp:ID></soap:Header><soap:Body>{inner}</soap:Body></soap:Envelope>",
+                self.serial
+            )
+        };
+        if text.contains("<cwmp:GetParameterValues>") {
+            let mut items = String::new();
+            for name in text.split("<string>").skip(1) {
+                if let Some(n) = name.split("</string>").next() {
+                    items += &format!(
+                        "<ParameterValueStruct><Name>{n}</Name><Value>{}</Value></ParameterValueStruct>",
+                        pseudo_value(n, &self.serial, self.seed)
+                    );
+                }
+            }
+            return respond(envelope(&format!(
+                "<cwmp:GetParameterValuesResponse><ParameterList>{items}</ParameterList></cwmp:GetParameterValuesResponse>"
+            )));
+        }
+        if text.contains("<cwmp:SetParameterValues>") {
+            return respond(envelope(
+                "<cwmp:SetParameterValuesResponse><Status>0</Status></cwmp:SetParameterValuesResponse>",
+            ));
+        }
+        if text.contains("<cwmp:Reboot>") || text.contains("<cwmp:Download>") {
+            return respond(envelope(
+                "<cwmp:TransferComplete><CommandKey>modern-acs</CommandKey><FaultStruct><FaultCode>0</FaultCode><FaultString/></FaultStruct></cwmp:TransferComplete>",
+            ));
+        }
+        Ok(model::verify_inform_response(reply, &self.serial)?)
+    }
     pub fn publish_model(&self) -> Result<usize> {
         let payload = model_payload(&self.serial, self.seed)?;
         self.post("/api/model-values", payload.to_string(), "application/json")?;
@@ -160,10 +251,10 @@ impl Simulator {
     pub fn cycle(&mut self, uptime: u64) -> Result<Value> {
         let reply = self.post(
             "/cwmp",
-            inform_payload(&self.serial)?,
+            self.fault.apply(inform_payload(&self.serial)?),
             "text/xml; charset=utf-8",
         )?;
-        model::verify_inform_response(&reply, &self.serial)?;
+        self.handle_acs_reply(&reply)?;
         let n = hash(&self.serial, self.seed ^ self.cycles);
         self.cycles = self.cycles.saturating_add(1);
         self.fec_errors = self.fec_errors.saturating_add(n % 4);
@@ -188,6 +279,20 @@ mod tests {
             "000000000001"
         );
         assert_ne!(p, model_payload(DEFAULT_SERIAL, 43).unwrap());
+    }
+    #[test]
+    fn fault_modes_transform_inform() {
+        let inform = inform_payload(DEFAULT_SERIAL).unwrap();
+        assert_eq!(FaultMode::None.apply(inform.clone()), inform);
+        assert!(FaultMode::Truncated.apply(inform.clone()).len() < inform.len());
+        assert!(
+            FaultMode::NoSerial
+                .apply(inform.clone())
+                .contains("<cwmp:ID></cwmp:ID>")
+        );
+        assert_eq!(FaultMode::Garbage.apply(inform.clone()), "not xml at all");
+        assert!(FaultMode::Fault9005.apply(inform).contains("9005"));
+        assert!(FaultMode::parse("bogus").is_err());
     }
     #[test]
     fn serial_validation_prevents_data_injection() {

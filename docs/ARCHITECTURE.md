@@ -14,3 +14,7 @@ musl provides a small libc suitable for static Linux executables and embedded/Op
 
 ## Limitations
 The current ACS simulation uses plain HTTP and a bounded subset of CWMP; no TLS, complete RPC session engine, physical GPON MAC/PHY or standards-conformance claim. Generated values are synthetic strings derived from model paths, not guaranteed to match every TR-181 property's semantic constraints. Real devices and production traffic are not involved.
+
+## Fault injection, queued RPC, HTTPS
+
+`--fault` modes corrupt the Inform on purpose for ACS robustness tests. Queued Get/Set/Reboot/Download RPCs from the ACS are answered in the cycle. `--tls`/`--insecure` enable the rustls HTTPS client.
